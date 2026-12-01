@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RUBICON — When is a failing robot still worth rescuing?</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="brand"><span class="logo">RUBICON</span><span class="sub">OpenVLA-7B · LIBERO-10 · 25 failed rollouts rewound and re-run 884 times</span></div>
+  <div id="chips" aria-live="polite"></div>
+  <div class="controls">
+    <span class="ctl-label">Re-run budget</span>
+    <div class="seg" role="group" aria-label="Success budget">
+      <button id="b-fresh" class="on" title="Each re-run gets a new 520-step budget: is the state still recoverable?">fresh 520 steps</button>
+      <button id="b-budget" title="Each re-run gets only the time left in the original episode (520 − t): is it recoverable in time?">time left</button>
+    </div>
+    <button id="help-btn" title="How to read this" aria-label="Help">?</button>
+  </div>
+</header>
+
+<section id="intro">
+  <div class="question">
+    <h1>When is a failing robot still worth rescuing — and do our failure signals know?</h1>
+    <p>We rewound each failed rollout to earlier steps and re-ran the policy 4 times from there. A rewind point is <b>rescuable</b> if some re-runs succeed. Each finding below opens its evidence.</p>
+  </div>
+  <div id="findings"></div>
+</section>
+
+<main id="app">
+  <section class="band" id="mainband">
+    <article class="panel" id="v1">
+      <h2><span>Rescue windows</span> <span class="hint" id="v1-count"></span>
+        <span class="tools"><label class="sort">sort <select id="v1-sort">
+          <option value="onset">failure start</option>
+          <option value="pnr">last chance</option>
+          <option value="maxp">best rescue rate</option>
+          <option value="lag">alarm − last chance</option>
+          <option value="task">task</option>
+          <option value="brush">rescue rate in brushed τ</option>
+        </select></label><button class="exp" data-svg="v1-svg">SVG</button></span>
+      </h2>
+      <div class="asks">Where does each rollout stop being rescuable, and do the open-loop label and the alarm agree? · T1 T2 T3</div>
+      <div id="v1-wrap"><svg id="v1-svg"></svg></div>
+    </article>
+    <div id="side">
+      <article class="panel" id="o2">
+        <h2><span>Rescue rate around failure start</span> <span class="tools"><button class="exp" data-svg="o2-svg">SVG</button></span></h2>
+        <div class="asks">Does the window close at failure start, and how much is lost only to the clock? · T1 T5 · drag to brush τ</div>
+        <svg id="o2-svg"></svg>
+      </article>
+      <article class="panel" id="v4">
+        <h2><span>Open-loop label vs. re-run outcome</span> <span class="tools"><button class="exp" data-svg="v4-svg">SVG</button></span></h2>
+        <div class="asks">Which open-loop labels does closed-loop re-running contradict? · T3 · click a cell</div>
+        <svg id="v4-svg"></svg>
+      </article>
+      <article class="panel" id="o1">
+        <h2><span>Where the 25 come from</span> <span class="tools"><button class="exp" data-svg="o1-svg">SVG</button></span></h2>
+        <div class="o1-body"><svg id="o1-svg"></svg><div id="o1-legend" class="legend"></div></div>
+      </article>
+    </div>
+  </section>
+
+  <section class="band" id="detail">
+    <article class="panel" id="v2">
+      <h2><span>Rollout timeline</span> <span class="hint" id="v2-title">click a row</span> <span class="tools"><button class="exp" data-svg="v2-svg">SVG</button></span></h2>
+      <svg id="v2-svg"></svg>
+    </article>
+    <article class="panel" id="v3">
+      <h2><span>Re-run paths</span> <span class="hint" id="v3-title"></span> <span class="tools"><button class="exp" data-svg="v3-top">SVG</button></span></h2>
+      <div class="v3-views"><svg id="v3-top"></svg><svg id="v3-side"></svg></div>
+      <div class="v3-key"><span style="color:#2a78d6">━ re-run succeeds</span><span style="color:#8a8983">━ re-run fails</span><span>━ original rollout (dashed after rewind)</span><span>● rewind point</span><span style="color:#e34948">✕ failure start</span></div>
+      <div class="slider-row">
+        <span class="ctl-label">steps after rewind</span>
+        <input type="range" id="v3-slider" min="0" max="520" step="1" value="0" aria-label="Steps after rewind">
+        <span id="v3-slider-out">0</span>
+      </div>
+    </article>
+    <article class="panel" id="scene">
+      <h2><span>Scene</span> <span class="hint" id="scene-title"></span></h2>
+      <div id="scene-body"></div>
+    </article>
+  </section>
+</main>
+
+<div id="tooltip" role="tooltip"></div>
+<div id="help" hidden>
+  <div class="help-card">
+    <h3>How to read RUBICON</h3>
+    <p><b>Rescue rate p</b>: share of 4 closed-loop re-runs that succeed after rewinding the simulator to step <i>t</i> of a failed rollout. <b>τ</b> = t − failure start.</p>
+    <p><b>fresh 520 steps</b>: each re-run gets a new budget. <b>time left</b>: only 520 − t steps remain. The gap between them is failure caused only by running out of time.</p>
+    <p><b>Last chance</b> (black bar): last rewind point after which the rescue rate stays below 0.2. <b>Alarm</b> (amber triangle): first step where the action-variance failure score passes the rollout's own 80th percentile.</p>
+    <p><b>Open-loop label</b>: earlier RQ1 label from replaying logged actions (immediate / local / upstream / unrecoverable). Red outline = closed-loop re-runs contradict it.</p>
+    <button id="help-close">Close</button>
+  </div>
+</div>
+
+<script src="assets/vendor/d3.min.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
