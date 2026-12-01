@@ -8,7 +8,7 @@
 </head>
 <body>
 <header id="topbar">
-  <div class="brand"><span class="logo">RUBICON</span><span class="sub">OpenVLA-7B · LIBERO-10 · 25 failed rollouts rewound and re-run 884 times</span></div>
+  <div class="brand"><span class="logo">RUBICON</span><span class="sub">OpenVLA-7B on LIBERO-10 · 884 re-runs</span></div>
   <div id="chips" aria-live="polite"></div>
   <div class="controls">
     <span class="ctl-label">Re-run budget</span>
@@ -32,27 +32,27 @@
   <section class="band" id="mainband">
     <article class="panel" id="v1">
       <h2><span>Rescue windows</span> <span class="hint" id="v1-count"></span>
-        <span class="tools"><label class="sort">sort <select id="v1-sort">
+        <span class="tools"><label class="sort"><input type="checkbox" id="v1-group" checked> group by failure type</label><label class="sort">sort <select id="v1-sort">
           <option value="onset">failure start</option>
-          <option value="pnr">last chance</option>
+          <option value="pnr">last rescue observed</option>
           <option value="maxp">best rescue rate</option>
-          <option value="lag">alarm − last chance</option>
+          <option value="lag">alarm − last rescue</option>
           <option value="task">task</option>
           <option value="brush">rescue rate in brushed τ</option>
         </select></label><button class="exp" data-svg="v1-svg">SVG</button></span>
       </h2>
-      <div class="asks">Where does each rollout stop being rescuable, and do the open-loop label and the alarm agree? · T1 T2 T3</div>
+      <div class="asks">Where does rescue stop, and do the label and the alarm agree? (T1–T3)</div>
       <div id="v1-wrap"><svg id="v1-svg"></svg></div>
     </article>
     <div id="side">
       <article class="panel" id="o2">
         <h2><span>Rescue rate around failure start</span> <span class="tools"><button class="exp" data-svg="o2-svg">SVG</button></span></h2>
-        <div class="asks">Does the window close at failure start, and how much is lost only to the clock? · T1 T5 · drag to brush τ</div>
+        <div class="asks">Does the window close at failure start? Shaded = lost only to the clock. Drag to brush τ. (T1, T5)</div>
         <svg id="o2-svg"></svg>
       </article>
       <article class="panel" id="v4">
         <h2><span>Open-loop label vs. re-run outcome</span> <span class="tools"><button class="exp" data-svg="v4-svg">SVG</button></span></h2>
-        <div class="asks">Which open-loop labels does closed-loop re-running contradict? · T3 · click a cell</div>
+        <div class="asks">Which labels do re-runs contradict? Click a cell. (T3)</div>
         <svg id="v4-svg"></svg>
       </article>
       <article class="panel" id="o1">
@@ -90,7 +90,8 @@
     <h3>How to read RUBICON</h3>
     <p><b>Rescue rate p</b>: share of 4 closed-loop re-runs that succeed after rewinding the simulator to step <i>t</i> of a failed rollout. <b>τ</b> = t − failure start.</p>
     <p><b>fresh 520 steps</b>: each re-run gets a new budget. <b>time left</b>: only 520 − t steps remain. The gap between them is failure caused only by running out of time.</p>
-    <p><b>Last chance</b> (black bar): last rewind point after which the rescue rate stays below 0.2. <b>Alarm</b> (amber triangle): first step where the action-variance failure score passes the rollout's own 80th percentile.</p>
+    <p><b>Last rescue</b> (black bar): the last evaluated rewind point (t &gt; 0) where at least one re-run succeeds under the selected budget. <b>Still open</b>: the last evaluated point still succeeds, so later points are untested. <b>Alarm</b> (amber triangle): first step where the action-variance failure score passes the rollout's own 80th percentile.</p>
+    <p><b>Failure start</b>: the heuristic onset snapped to the nearest saved rewind point; for timeouts the raw onset (519) is snapped to 510. Averages give each rollout equal weight.</p>
     <p><b>Open-loop label</b>: earlier RQ1 label from replaying logged actions (immediate / local / upstream / unrecoverable). Red outline = closed-loop re-runs contradict it.</p>
     <button id="help-close">Close</button>
   </div>

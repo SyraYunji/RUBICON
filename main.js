@@ -8,8 +8,8 @@ const FT = ["drop", "wrong_object", "timeout"];
 const FT_LABEL = { drop: "drop", wrong_object: "wrong object", timeout: "timeout" };
 const FT_COLOR = { drop: "#D85A30", wrong_object: "#7F77DD", timeout: "#1D9E75" };
 const RQ1 = ["immediate", "local", "upstream", "unrecoverable"];
-const RERUN = ["never", "before", "after"];
-const RERUN_LABEL = { never: "never recovers", before: "only before onset", after: "recovers after onset" };
+const RERUN = ["never", "t0", "before", "after"];
+const RERUN_LABEL = { never: "never rescued", t0: "rescued only by restarting at t=0", before: "rescued only before failure start", after: "rescued at or after failure start" };
 const SUCCESS_FILL = "#d9d7cf";
 const CONTACT_COLOR = ["#ffffff00", "#3c3b37", "#b9b6ab"];       // none, movable object, fixture
 const CONTACT_LABEL = ["nothing", "holding an object", "touching a fixture"];
@@ -31,6 +31,7 @@ const S = {
   slider: 0,
   hover: null,
   sort: "onset",
+  group: true,
   finding: null,
 };
 const pk = () => (S.budget ? "pb" : "pf");
@@ -39,6 +40,21 @@ const hk = () => (S.budget ? "hb" : "hf");
 const rk = () => (S.budget ? "rerun_pb" : "rerun_pf");
 
 let DATA, EPS, BR, TRAJ = null, BY = new Map();
+
+// ---------- legend helper: places [draw, label, swatchWidth] items left to right, wrapping ----------
+function legendFlow(g, items, x0, maxW, rowGap = 26) {
+  let x = x0, y = 0;
+  items.forEach(([draw, label, sw = 24]) => {
+    const item = g.append("g");
+    draw(item);
+    const t = item.append("text").attr("x", sw).attr("y", 2).text(label);
+    const w = sw + t.node().getComputedTextLength() + 18;
+    if (x + w > maxW && x > x0) { x = x0; y += rowGap; }
+    item.attr("transform", `translate(${x},${y})`);
+    x += w;
+  });
+  return y;
+}
 
 // ---------- tooltip ----------
 const tip = d3.select("#tooltip");
@@ -58,10 +74,29 @@ function passes(e, skip = []) {
   if (f.task != null && !skip.includes("task") && e.task !== f.task) return false;
   if (f.ftype && !skip.includes("ftype") && e.ftype !== f.ftype) return false;
   if (f.rq1 && !skip.includes("rq1") && e.rq1 !== f.rq1) return false;
-  if (f.rerun && !skip.includes("rerun") && e[rk()] !== f.rerun) return false;
+  if (f.rerun && !skip.includes("rerun") && rerunOf(e) !== f.rerun) return false;
   return true;
 }
 const filteredBranched = (skip) => BR.filter(e => passes(e, skip));
+
+// Rescue window, derived here from the re-runs under the current budget (not the pipeline's point_of_no_return):
+//   lastRescue = last evaluated rewind point (t > 0) where at least one of 4 re-runs succeeded
+//   isOpen     = the last evaluated rewind point still succeeds (later points were not evaluated)
+//   t0Only     = only the restart from t = 0 succeeds
+//   lagOf      = alarm − lastRescue, defined only when the window closes inside the evaluated range
+const lastRescue = e => { const v = e.rec.filter(r => r.t > 0 && r[pk()] > 0).map(r => r.t); return v.length ? d3.max(v) : null; };
+const isOpen = e => e.rec[e.rec.length - 1][pk()] > 0;
+const t0Only = e => lastRescue(e) == null && e.rec.some(r => r.t === 0 && r[pk()] > 0);
+const lagOf = e => (e.alarm != null && lastRescue(e) != null && !isOpen(e) ? e.alarm - lastRescue(e) : null);
+const bestP = e => d3.max(e.rec, r => r[pk()]);
+// closed-loop outcome class under the current budget (t = 0 restarts kept separate)
+const rerunOf = e => {
+  const ok = e.rec.filter(r => r[pk()] > 0);
+  if (ok.some(r => r.t > 0 && r.t >= e.onset)) return "after";
+  if (ok.some(r => r.t > 0)) return "before";
+  return ok.length ? "t0" : "never";
+};
+const p0Of = e => { const r = e.rec.find(r => r.t === 0); return r ? r[pk()] : null; };
 
 function setFilter(key, val) {
   S.f[key] = S.f[key] === val ? null : val;
@@ -90,7 +125,7 @@ function renderChips() {
 // =====================================================================
 function renderO1() {
   const svg = d3.select("#o1-svg");
-  const cell = 13, gap = 2, colW = 28, m = { t: 16, l: 4, b: 30 };
+  const cell = 14, gap = 2, colW = 31, m = { t: 16, l: 4, b: 34 };
   const maxN = d3.max(d3.rollup(EPS, v => v.length, d => d.task).values());
   const H = m.t + maxN * (cell + gap) + m.b, W = m.l + 10 * colW;
   svg.attr("width", W).attr("height", H).html("");
@@ -130,7 +165,7 @@ function renderO1() {
     });
     g.append("text").attr("x", 3 + cell / 2).attr("y", base + 14).attr("text-anchor", "middle")
       .style("font-weight", S.f.task === t ? 600 : 400).style("fill", S.f.task === t ? "#0b0b0b" : null).text("T" + t);
-    g.append("text").attr("x", 3 + cell / 2).attr("y", base + 26).attr("text-anchor", "middle").style("fill", "#8a8983")
+    g.append("text").attr("x", 3 + cell / 2).attr("y", base + 29).attr("text-anchor", "middle").style("fill", "#8a8983")
       .text(fails.length ? `${fails.length}✕` : "");
   }
 
@@ -156,7 +191,7 @@ function epTip(d) {
   if (d.success) return `<b>${short(d.id)}</b> · solved<br><span class="muted">${DATA.tasks[d.task]}</span>`;
   let h = `<b>${short(d.id)}</b> · ${FT_LABEL[d.ftype]}${d.rq1 ? " · RQ1 " + d.rq1 : ""}<br><span class="muted">${DATA.tasks[d.task]}</span>`;
   if (!d.branched) return h + `<br>onset t=${d.onset ?? "–"} · <i>not branched</i>`;
-  return h + `<br>onset t=${d.onset} · no-return t=${d.pnr ?? "–"} · alarm t=${d.alarm ?? "–"}<br>max p ${fmtP(S.budget ? d.maxpb : d.maxpf)} · re-run: ${RERUN_LABEL[d[rk()]]}`;
+  return h + `<br>failure start t=${d.onset}${d.rawOnset !== d.onset ? ` (raw ${d.rawOnset}, snapped to nearest rewind point)` : ""} · last rescue t=${lastRescue(d) ?? (t0Only(d) ? "0 only" : "none")}${isOpen(d) ? " (still open)" : ""} · alarm t=${d.alarm ?? "–"}<br>best rescue rate ${fmtP(bestP(d))} · re-runs: ${RERUN_LABEL[rerunOf(d)]}`;
 }
 
 // =====================================================================
@@ -167,8 +202,8 @@ function clearBrush() { o2Brushes.forEach(({ g, brush }) => g.call(brush.move, n
 
 function renderO2() {
   const svg = d3.select("#o2-svg");
-  const W = svg.node().parentNode.clientWidth - 20, H = 204;
-  const m = { t: 18, r: 8, b: 30, l: 30 }, gapX = 22;
+  const W = svg.node().parentNode.clientWidth - 20, H = 226;
+  const m = { t: 20, r: 8, b: 36, l: 32 }, gapX = 24;
   const pw = (W - m.l - m.r - gapX * 2) / 3, ph = H - m.t - m.b;
   svg.attr("width", W).attr("height", H).html("");
   const x = d3.scaleLinear().domain([-60, 60]).range([0, pw]);
@@ -201,14 +236,14 @@ function renderO2() {
       if (hl) body.selectAll(null).data(pts).join("circle").attr("cx", d => x(d.tau)).attr("cy", d => y(d.p)).attr("r", 2.5).attr("fill", "#0b0b0b");
     });
     // mean curves per 10-step bin (fresh solid, budget dashed); gap shaded
+    // mean of per-rollout means in each 20-step τ bin (each rollout weighted equally)
     const bins = d3.range(-60, 60, 20).map(b => {
-      const pts = [];
-      list.forEach(e => e.rec.forEach(r => {
-        if (r.t === 0) return;
-        const tau = r.t - e.onset;
-        if (tau >= b && (tau < b + 20 || (b === 40 && tau === 60))) pts.push(r);
-      }));
-      return { b, n: pts.length, pf: d3.mean(pts, r => r.pf), pb: d3.mean(pts, r => r.pb) };
+      const per = [];
+      list.forEach(e => {
+        const pts = e.rec.filter(r => { if (r.t === 0) return false; const tau = r.t - e.onset; return tau >= b && (tau < b + 20 || (b === 40 && tau === 60)); });
+        if (pts.length) per.push({ pf: d3.mean(pts, r => r.pf), pb: d3.mean(pts, r => r.pb) });
+      });
+      return { b, n: per.length, pf: d3.mean(per, d => d.pf), pb: d3.mean(per, d => d.pb) };
     }).filter(d => d.n > 0);
     const xc = d => x(d.b + 10);
     body.append("path").datum(bins).attr("fill", FT_COLOR[ft]).attr("fill-opacity", 0.14)
@@ -233,20 +268,19 @@ function renderO2() {
         const [mx] = d3.pointer(ev, g.node());
         const d = bins.reduce((a, c) => (Math.abs(xc(c) - mx) < Math.abs(xc(a) - mx) ? c : a), bins[0]);
         if (!d) return;
-        showTip(ev, `<b>${FT_LABEL[ft]}</b> · τ ${d.b}…${d.b + 19}<br>mean p fresh <b>${fmtP(d.pf)}</b> · time left <b>${fmtP(d.pb)}</b><br><span class="muted">gap ${fmtP(d.pf - d.pb)} = lost only to the clock · ${d.n} restore points<br>drag to brush a τ range</span>`);
+        showTip(ev, `<b>${FT_LABEL[ft]}</b> · τ ${d.b}…${d.b + 19}<br>mean p fresh <b>${fmtP(d.pf)}</b> · time left <b>${fmtP(d.pb)}</b><br><span class="muted">gap ${fmtP(d.pf - d.pb)} = lost only to the clock · ${d.n} rollouts in this bin<br>drag to brush a τ range</span>`);
       })
       .on("mouseleave.tip", hideTip);
     if (S.tau) bg.call(brush.move, S.tau.map(x));
     o2Brushes.push({ g: bg, brush });
   });
   // key
-  const k = svg.append("g").attr("transform", `translate(${W - 215},${H - 4})`);
-  k.append("line").attr("x1", 0).attr("x2", 18).attr("stroke", "#52514e").attr("stroke-width", 2);
-  k.append("text").attr("x", 22).attr("y", 4).text("fresh");
-  k.append("line").attr("x1", 62).attr("x2", 80).attr("stroke", "#52514e").attr("stroke-width", 2).attr("stroke-dasharray", "5 3");
-  k.append("text").attr("x", 84).attr("y", 4).text("time left");
-  k.append("line").attr("x1", 140).attr("x2", 158).attr("stroke", "#bcbab2");
-  k.append("text").attr("x", 162).attr("y", 4).text("1 rollout");
+  const k = svg.append("g").attr("transform", `translate(${m.l + pw + gapX},${H - 6})`);
+  legendFlow(k, [
+    [g => g.append("line").attr("x2", 20).attr("y1", -3).attr("y2", -3).attr("stroke", "#52514e").attr("stroke-width", 2.5), "fresh budget", 26],
+    [g => g.append("line").attr("x2", 20).attr("y1", -3).attr("y2", -3).attr("stroke", "#52514e").attr("stroke-width", 1.5).attr("stroke-dasharray", "5 3"), "time left", 26],
+    [g => g.append("line").attr("x2", 20).attr("y1", -3).attr("y2", -3).attr("stroke", "#bcbab2"), "one rollout", 26],
+  ], 0, W);
 }
 
 // =====================================================================
@@ -255,17 +289,17 @@ function renderO2() {
 function renderV4() {
   const svg = d3.select("#v4-svg");
   const W = svg.node().parentNode.clientWidth - 20;
-  const m = { t: 44, l: 92, r: 44, b: 6 }, rowH = 34;
-  const cw = (W - m.l - m.r) / 3, H = m.t + rowH * 4 + m.b + 20;
+  const m = { t: 46, l: 104, r: 54, b: 6 }, rowH = 36;
+  const cw = (W - m.l - m.r) / RERUN.length, H = m.t + rowH * 4 + m.b + 20;
   svg.attr("width", W).attr("height", H).html("");
   const eps = filteredBranched(["rq1", "rerun"]);
-  const cnt = d3.rollup(eps, v => v.length, d => d.rq1, d => d[rk()]);
+  const cnt = d3.rollup(eps, v => v.length, d => d.rq1, d => rerunOf(d));
   const max = d3.max(RQ1, r => d3.max(RERUN, c => cnt.get(r)?.get(c) || 0)) || 1;
   const shade = d3.scaleLinear().domain([0, max]).range([0.08, 1]);
   RERUN.forEach((c, j) => svg.append("text").attr("x", m.l + j * cw + cw / 2).attr("y", m.t - 10).attr("text-anchor", "middle")
-    .text(c === "never" ? "never" : c === "before" ? "only before start" : "even after start"));
-  svg.append("text").attr("x", m.l + 1.5 * cw).attr("y", m.t - 32).attr("text-anchor", "middle").style("fill", "#8a8983")
-    .text(`re-running rescues it (${S.budget ? "time left" : "fresh budget"})`);
+    .text({ never: "never", t0: "t=0 only", before: "before start", after: "after start" }[c]));
+  svg.append("text").attr("x", m.l + RERUN.length / 2 * cw).attr("y", m.t - 32).attr("text-anchor", "middle").style("fill", "#8a8983")
+    .text(`re-runs rescue it… (${S.budget ? "time left" : "fresh budget"})`);
   RQ1.forEach((r, i) => {
     const y0 = m.t + i * rowH;
     svg.append("text").attr("x", m.l - 8).attr("y", y0 + rowH / 2 + 4).attr("text-anchor", "end")
@@ -274,7 +308,7 @@ function renderV4() {
     RERUN.forEach((c, j) => {
       const n = cnt.get(r)?.get(c) || 0; tot += n;
       const on = S.f.rq1 === r && S.f.rerun === c;
-      const mismatch = (r === "unrecoverable" && c !== "never");
+      const mismatch = (r === "unrecoverable" && (c === "before" || c === "after"));
       const g = svg.append("g").attr("class", "clickable").attr("transform", `translate(${m.l + j * cw + 2},${y0 + 2})`)
         .on("click", () => {
           const same = S.f.rq1 === r && S.f.rerun === c;
@@ -286,7 +320,7 @@ function renderV4() {
         .attr("fill", n ? d3.interpolateRgb("#e3eefb", "#184f95")(shade(n)) : "#f4f3ef")
         .attr("stroke", on ? "#0b0b0b" : mismatch && n ? "#e34948" : "none").attr("stroke-width", on ? 2 : 1.5);
       g.append("text").attr("x", (cw - 4) / 2).attr("y", rowH / 2 + 3).attr("text-anchor", "middle")
-        .style("font-size", "13px").style("font-weight", 600).style("fill", shade(n) > 0.55 ? "#fff" : "#0b0b0b").text(n);
+        .style("font-size", "14px").style("font-weight", 600).style("fill", shade(n) > 0.55 ? "#fff" : "#0b0b0b").text(n);
     });
     // marginal bar
     const bw = Math.max(0, (m.r - 18) * tot / Math.max(1, eps.length) * 2.2);
@@ -294,7 +328,7 @@ function renderV4() {
     svg.append("text").attr("x", W - 4).attr("y", y0 + rowH / 2 + 4).attr("text-anchor", "end").text(tot);
   });
   svg.append("text").attr("x", m.l).attr("y", H - 4).style("fill", "#8a8983")
-    .text("rows = open-loop label · red outline = label contradicted");
+    .text("red outline = label contradicted");
 }
 
 // =====================================================================
@@ -312,22 +346,35 @@ function brushMean(e) {
   return v.length ? d3.mean(v) : null;
 }
 
+function orderRows(rows) {
+  const val = {
+    onset: e => e.onset, pnr: e => lastRescue(e) ?? 1e9, maxp: e => -bestP(e),
+    lag: e => (lagOf(e) ?? 1e9), task: e => e.task * 100 + +e.id.slice(-2), brush: e => -(brushMean(e) ?? -1),
+  }[S.sort] || (e => e.onset);
+  return rows.sort((a, b) => (S.group ? FT.indexOf(a.ftype) - FT.indexOf(b.ftype) : 0) || d3.ascending(val(a), val(b)) || d3.ascending(a.id, b.id));
+}
+
 function renderV1() {
   const svg = d3.select("#v1-svg");
   const W = svg.node().parentNode.clientWidth;
   const rows = filteredBranched();
-  const key = S.sort;
-  const val = {
-    onset: e => e.onset, pnr: e => e.pnr ?? 1e9, maxp: e => -(S.budget ? e.maxpb : e.maxpf),
-    lag: e => -(e.lag ?? -1e9), task: e => e.task * 100 + +e.id.slice(-2), brush: e => -(brushMean(e) ?? -1),
-  }[key] || (e => e.onset);
-  rows.sort((a, b) => d3.ascending(val(a), val(b)) || d3.ascending(a.id, b.id));
+  orderRows(rows);
+  // row positions, with a header band per failure type when grouped
+  const groupH = 22, yOf = new Map(), groups = [];
+  {
+    let y = 0, cur = null;
+    rows.forEach(r => {
+      if (S.group && r.ftype !== cur) { cur = r.ftype; groups.push({ ft: cur, y, n: rows.filter(x => x.ftype === cur).length }); y += groupH; }
+      yOf.set(r.id, y); y += 25;
+    });
+    var bodyH = y;
+  }
   d3.select("#v1-count").text(`${rows.length} of 25 failed rollouts · one row each`);
 
-  const rowH = 21, m = { t: 44, b: 62 };
-  const labW = 150, laneW = Math.max(200, Math.min(270, W * 0.27)), sumW = 168, gap = 14;
+  const rowH = 25, m = { t: 52, b: 84 };
+  const labW = 176, laneW = Math.max(220, Math.min(320, W * 0.26)), sumW = 196, gap = 16;
   const winW = W - labW - laneW - sumW - gap * 3;
-  const H = m.t + Math.max(rows.length, 1) * rowH + m.b;
+  const H = m.t + Math.max(bodyH, rowH) + m.b;
   svg.attr("width", W).attr("height", H).html("");
 
   const xA = d3.scaleLinear().domain([0, 520]).range([0, laneW]);
@@ -336,33 +383,39 @@ function renderV1() {
 
   // headers
   const hdr = svg.append("g");
-  hdr.append("text").attr("x", 0).attr("y", 12).style("font-weight", 600).text("rollout");
-  hdr.append("text").attr("x", 0).attr("y", 26).style("fill", "#8a8983").text("failure type · open-loop label");
-  hdr.append("text").attr("x", xL).attr("y", 12).style("font-weight", 600).text("whole rollout, step 0…520");
-  hdr.append("text").attr("x", xL).attr("y", 26).style("fill", "#8a8983").text("gripper contact · failure start · last chance · alarm");
-  hdr.append("text").attr("x", xW).attr("y", 12).style("font-weight", 600).text("rescue rate if rewound here, aligned at failure start (τ)");
+  hdr.append("text").attr("x", 0).attr("y", 14).style("font-weight", 600).text("rollout");
+  hdr.append("text").attr("x", 0).attr("y", 32).style("fill", "#8a8983").text("type · open-loop label");
+  hdr.append("text").attr("x", xL).attr("y", 14).style("font-weight", 600).text("whole rollout, step 0…520");
+  hdr.append("text").attr("x", xL).attr("y", 32).style("fill", "#8a8983").text("gripper contact and markers");
+  hdr.append("text").attr("x", xW).attr("y", 14).style("font-weight", 600).text("rescue rate if rewound here");
   hdr.append("g").attr("class", "axis").selectAll("text").data(COLS).join("text")
     .attr("x", d => xW + xB(d) + xB.bandwidth() / 2).attr("y", m.t - 6).attr("text-anchor", "middle")
-    .style("font-size", "10px").style("fill", d => d === 0 ? "#e34948" : "#8a8983")
+    .style("font-size", "11px").style("fill", d => d === 0 ? "#e34948" : "#8a8983")
     .text(d => d === "t0" ? "t=0" : d === "early" ? "<−60" : (d % 20 || d === -60) ? "" : (d > 0 ? "+" + d : d));
-  hdr.append("text").attr("x", xW + xB(0)).attr("y", 26).style("fill", "#e34948").text("failure starts ↓");
-  hdr.append("text").attr("x", xS).attr("y", 12).style("font-weight", 600).text("summary");
-  hdr.append("text").attr("x", xS).attr("y", 26).style("fill", "#8a8983").text("from start · best · alarm lag");
+  hdr.append("text").attr("x", xW + xB(0)).attr("y", 32).style("fill", "#e34948").text("failure starts ↓");
+  hdr.append("text").attr("x", xS).attr("y", 14).style("font-weight", 600).text("summary");
+  hdr.append("text").attr("x", xS).attr("y", 32).style("fill", "#8a8983").text("at t=0 · best · alarm lag");
 
   // brushed τ highlight
   if (S.tau) {
     const cols = TAU_BINS.filter(b => b + 9 >= S.tau[0] && b <= S.tau[1]);
     if (cols.length) {
       const x0 = xW + xB(cols[0]), x1 = xW + xB(cols[cols.length - 1]) + xB.bandwidth();
-      svg.append("rect").attr("x", x0 - 2).attr("y", m.t - 2).attr("width", x1 - x0 + 4).attr("height", rows.length * rowH + 2)
+      svg.append("rect").attr("x", x0 - 2).attr("y", m.t - 2).attr("width", x1 - x0 + 4).attr("height", bodyH + 2)
         .attr("fill", "rgba(42,120,214,.07)").attr("stroke", "#2a78d6").attr("stroke-dasharray", "3 2").attr("rx", 3);
     }
   }
 
   const g = svg.append("g").attr("transform", `translate(0,${m.t})`);
+  groups.forEach(gr => {
+    const hg = g.append("g").attr("transform", `translate(0,${gr.y})`);
+    hg.append("line").attr("x1", 0).attr("x2", W).attr("y1", groupH - 3).attr("y2", groupH - 3).attr("stroke", FT_COLOR[gr.ft]).attr("stroke-width", 1.5).attr("opacity", 0.6);
+    hg.append("text").attr("x", 0).attr("y", groupH - 8).style("font-weight", 600).style("fill", FT_COLOR[gr.ft])
+      .text(`${FT_LABEL[gr.ft]} · ${gr.n} rollout${gr.n === 1 ? "" : "s"}`);
+  });
   const R = g.selectAll("g.row").data(rows, d => d.id).join("g")
     .attr("class", d => "row" + (d.id === S.sel ? " sel" : ""))
-    .attr("transform", (d, i) => `translate(0,${i * rowH})`);
+    .attr("transform", d => `translate(0,${yOf.get(d.id)})`);
 
   R.append("rect").attr("class", "row-hit").attr("x", -4).attr("width", W + 4).attr("height", rowH).attr("rx", 3)
     .on("click", (ev, d) => select(d.id))
@@ -374,10 +427,10 @@ function renderV1() {
   R.append("rect").attr("x", 0).attr("y", 4).attr("width", 6).attr("height", rowH - 8).attr("rx", 1.5).attr("fill", d => FT_COLOR[d.ftype]).attr("pointer-events", "none");
   R.append("text").attr("x", 12).attr("y", rowH / 2 + 4).style("fill", "#0b0b0b").style("font-weight", d => d.id === S.sel ? 600 : 400)
     .attr("pointer-events", "none").text(d => short(d.id));
-  R.filter(d => d.rq1 === "unrecoverable" && d[rk()] !== "never").append("rect")
-    .attr("x", 72).attr("y", 3).attr("width", 62).attr("height", rowH - 6).attr("rx", 3)
+  R.filter(d => d.rq1 === "unrecoverable" && (rerunOf(d) === "before" || rerunOf(d) === "after")).append("rect")
+    .attr("x", 84).attr("y", 3).attr("width", 82).attr("height", rowH - 6).attr("rx", 3)
     .attr("fill", "none").attr("stroke", "#e34948").attr("stroke-width", 1.5).attr("pointer-events", "none");
-  R.append("text").attr("x", 76).attr("y", rowH / 2 + 4).attr("pointer-events", "none")
+  R.append("text").attr("x", 89).attr("y", rowH / 2 + 4).attr("pointer-events", "none")
     .style("fill", d => d.rq1 === "unrecoverable" ? "#a32d2d" : "#52514e").text(d => d.rq1 === "unrecoverable" ? "unrecov." : d.rq1);
 
   // lane A: whole episode
@@ -394,7 +447,7 @@ function renderV1() {
     // branch points as small ticks colored by p
     d.rec.forEach(r => a.append("rect").attr("x", xA(r.t) - 1).attr("width", 2.5).attr("y", 2).attr("height", 4).attr("fill", pColor(r[pk()])));
     a.append("line").attr("x1", xA(d.onset)).attr("x2", xA(d.onset)).attr("y1", 2).attr("y2", rowH - 2).attr("stroke", "#e34948").attr("stroke-width", 1.5).attr("stroke-dasharray", "2 2");
-    if (d.pnr != null) a.append("rect").attr("x", xA(d.pnr) - 1.25).attr("width", 2.5).attr("y", 2).attr("height", rowH - 4).attr("fill", "#0b0b0b");
+    if (lastRescue(d) != null && !isOpen(d)) a.append("rect").attr("x", xA(lastRescue(d)) - 1.25).attr("width", 2.5).attr("y", 2).attr("height", rowH - 4).attr("fill", "#0b0b0b");
     if (d.alarm != null) a.append("path").attr("d", d3.symbol(d3.symbolTriangle, 34)()).attr("transform", `translate(${xA(d.alarm)},${rowH - 5})`).attr("fill", "#c98500");
   });
 
@@ -423,7 +476,7 @@ function renderV1() {
       const bin = Math.max(-60, Math.min(60, Math.floor(tau / 10) * 10));
       return xB(bin) + xB.bandwidth() * ((tau - bin) / 10);
     };
-    if (d.pnr != null) { const x = tauX(d.pnr - d.onset); if (x != null) b.append("rect").attr("x", x - 1.25).attr("y", 0).attr("width", 2.5).attr("height", rowH).attr("fill", "#0b0b0b").attr("pointer-events", "none"); }
+    if (lastRescue(d) != null && !isOpen(d)) { const x = tauX(lastRescue(d) - d.onset); if (x != null) b.append("rect").attr("x", x - 1.25).attr("y", 0).attr("width", 2.5).attr("height", rowH).attr("fill", "#0b0b0b").attr("pointer-events", "none"); }
     // rescue window: first → last rewind point with p > 0 (in aligned coordinates)
     const pos = d.rec.filter(r => r[pk()] > 0).map(r => binOf(d, r));
     if (pos.length) {
@@ -436,49 +489,40 @@ function renderV1() {
 
   // summary
   const Sg = R.append("g").attr("transform", `translate(${xS},0)`).attr("pointer-events", "none");
-  const bw = 38;
+  const bw = 44;
   Sg.each(function (d) {
     const s = d3.select(this);
-    const p0 = S.budget ? d.p0b : d.p0f, mx = S.budget ? d.maxpb : d.maxpf;
+    const p0 = p0Of(d), mx = bestP(d);
     [[0, p0], [bw + 6, mx]].forEach(([x, p]) => {
       s.append("rect").attr("x", x).attr("y", 6).attr("width", bw).attr("height", rowH - 12).attr("fill", "#f1efe8").attr("rx", 2);
       s.append("rect").attr("x", x).attr("y", 6).attr("width", bw * (p || 0)).attr("height", rowH - 12).attr("fill", pColor(Math.max(0.35, p || 0))).attr("rx", 2);
     });
-    const lag = d.lag;
+    const lag = lagOf(d);
     s.append("text").attr("x", 2 * bw + 18).attr("y", rowH / 2 + 4).style("font-variant-numeric", "tabular-nums")
       .style("fill", lag == null ? "#8a8983" : lag > 0 ? "#a32d2d" : "#52514e")
       .text(lag == null ? "—" : (lag > 0 ? "+" : "−") + Math.abs(lag));
-    if (d.openWindow) s.append("text").attr("x", sumW).attr("y", rowH / 2 + 4).attr("text-anchor", "end").style("fill", "#2a78d6").style("font-size", "10px").text("open ▸");
+    const tag = isOpen(d) ? ["still open", "#2a78d6"] : t0Only(d) ? ["t=0 only", "#8a8983"] : lastRescue(d) == null ? ["never", "#8a8983"] : null;
+    if (tag) s.append("text").attr("x", sumW).attr("y", rowH / 2 + 4).attr("text-anchor", "end").style("fill", tag[1]).style("font-size", "11px").text(tag[0]);
   });
 
-  // legend
-  const L = svg.append("g").attr("transform", `translate(0,${H - 44})`);
-  let lx = 0;
-  [[0, "0"], [0.25, ".25"], [0.5, ".5"], [0.75, ".75"], [1, "1"]].forEach(([p, t]) => {
-    L.append("rect").attr("x", lx).attr("y", -9).attr("width", 18).attr("height", 12).attr("rx", 2).attr("fill", pColor(p));
-    L.append("text").attr("x", lx + 9).attr("y", 16).attr("text-anchor", "middle").style("font-size", "10px").text(t);
-    lx += 20;
+  // legend (measured, wraps to the panel width)
+  const L = svg.append("g").attr("transform", `translate(0,${H - 46})`);
+  const scale = L.append("g");
+  [[0, "0"], [0.25, ".25"], [0.5, ".5"], [0.75, ".75"], [1, "1"]].forEach(([p, t], i) => {
+    scale.append("rect").attr("x", i * 22).attr("y", -10).attr("width", 20).attr("height", 14).attr("rx", 2).attr("fill", pColor(p));
+    scale.append("text").attr("x", i * 22 + 10).attr("y", 18).attr("text-anchor", "middle").style("font-size", "11px").text(t);
   });
-  L.append("text").attr("x", lx + 4).attr("y", 1).text(`rescue rate (${S.budget ? "time left" : "fresh"})`);
-  lx += 120;
-  L.append("rect").attr("x", lx).attr("y", -9).attr("width", 18).attr("height", 12).attr("rx", 2).attr("fill", "none").attr("stroke", "#d3d1c7");
-  L.append("text").attr("x", lx + 22).attr("y", 1).text("not rewound here"); lx += 118;
-  L.append("line").attr("x1", lx).attr("x2", lx + 18).attr("y1", -3).attr("y2", -3).attr("stroke", "#2a78d6").attr("stroke-width", 2.5);
-  L.append("text").attr("x", lx + 22).attr("y", 1).text("rescue window"); lx += 104;
-  const L2 = L.append("g").attr("transform", "translate(0,24)"); lx = 150;
-  [[1, CONTACT_LABEL[1]], [2, CONTACT_LABEL[2]]].forEach(([c, t]) => {
-    L2.append("rect").attr("x", lx).attr("y", -7).attr("width", 18).attr("height", 8).attr("fill", CONTACT_COLOR[c]);
-    L2.append("text").attr("x", lx + 22).attr("y", 1).text(t); lx += 34 + t.length * 6;
-  });
-  L2.append("line").attr("x1", lx).attr("x2", lx).attr("y1", -10).attr("y2", 4).attr("stroke", "#e34948").attr("stroke-dasharray", "2 2").attr("stroke-width", 1.5);
-  L2.append("text").attr("x", lx + 5).attr("y", 1).text("failure start"); lx += 76;
-  L2.append("rect").attr("x", lx).attr("y", -10).attr("width", 2.5).attr("height", 14).attr("fill", "#0b0b0b");
-  L2.append("text").attr("x", lx + 6).attr("y", 1).text("last chance"); lx += 76;
-  L2.append("path").attr("d", d3.symbol(d3.symbolTriangle, 40)()).attr("transform", `translate(${lx + 4},-2)`).attr("fill", "#c98500");
-  L2.append("text").attr("x", lx + 12).attr("y", 1).text("alarm");
-  lx += 50;
-  L2.append("rect").attr("x", lx).attr("y", -9).attr("width", 24).attr("height", 12).attr("rx", 3).attr("fill", "none").attr("stroke", "#e34948").attr("stroke-width", 1.5);
-  L2.append("text").attr("x", lx + 28).attr("y", 1).text("label contradicted");
+  scale.append("text").attr("x", 5 * 22 + 6).attr("y", 2).text(`rescue rate (${S.budget ? "time left" : "fresh"})`);
+  legendFlow(L, [
+    [g => g.append("rect").attr("y", -10).attr("width", 20).attr("height", 14).attr("rx", 2).attr("fill", "none").attr("stroke", "#d3d1c7"), "not rewound here"],
+    [g => g.append("line").attr("x2", 20).attr("y1", -3).attr("y2", -3).attr("stroke", "#2a78d6").attr("stroke-width", 3), "rescue window"],
+    [g => g.append("rect").attr("y", -7).attr("width", 20).attr("height", 9).attr("fill", CONTACT_COLOR[1]), CONTACT_LABEL[1]],
+    [g => g.append("rect").attr("y", -7).attr("width", 20).attr("height", 9).attr("fill", CONTACT_COLOR[2]), CONTACT_LABEL[2]],
+    [g => g.append("line").attr("x1", 4).attr("x2", 4).attr("y1", -11).attr("y2", 5).attr("stroke", "#e34948").attr("stroke-dasharray", "2 2").attr("stroke-width", 1.5), "failure start", 10],
+    [g => g.append("rect").attr("x", 3).attr("y", -11).attr("width", 3).attr("height", 16).attr("fill", "#0b0b0b"), "last rescue observed", 10],
+    [g => g.append("path").attr("d", d3.symbol(d3.symbolTriangle, 50)()).attr("transform", "translate(6,-2)").attr("fill", "#c98500"), "alarm", 14],
+    [g => g.append("rect").attr("y", -10).attr("width", 26).attr("height", 14).attr("rx", 3).attr("fill", "none").attr("stroke", "#e34948").attr("stroke-width", 1.5), "label contradicted", 30],
+  ], scale.node().getBBox().width + 24, W);
 
   if (!rows.length) svg.append("text").attr("x", W / 2).attr("y", m.t + 30).attr("text-anchor", "middle").style("fill", "#8a8983")
     .text("No branched rollout matches these filters. Remove a chip above.");
@@ -489,15 +533,16 @@ function renderV1() {
 // =====================================================================
 function renderV2() {
   const svg = d3.select("#v2-svg");
-  const W = svg.node().parentNode.clientWidth - 20, H = 272;
+  const W = svg.node().parentNode.clientWidth - 20, H = 318;
   svg.attr("width", W).attr("height", H).html("");
   const e = BY.get(S.sel);
   if (!e) { svg.append("text").attr("x", 10).attr("y", 30).style("fill", "#8a8983").text("Select a rollout in V1, O1 or O2."); return; }
-  d3.select("#v2-title").html(`${short(e.id)} · ${FT_LABEL[e.ftype]} · RQ1 ${e.rq1} · <i>${DATA.tasks[e.task]}</i>`);
+  d3.select("#v2-title").html(`${S.autoSel ? "<b style=\"color:#2a78d6\">first rollout in the current filter</b> · " : ""}${short(e.id)} · ${FT_LABEL[e.ftype]} · open-loop label ${e.rq1} · <i>${DATA.tasks[e.task]}</i>`);
 
-  const m = { t: 20, r: 14, b: 88, l: 34 }, ph = H - m.t - m.b;
+  const m = { t: 22, r: 14, b: 118, l: 36 }, ph = H - m.t - m.b;
   const ts = e.rec.map(r => r.t), nz = ts.filter(t => t > 0);
-  const lo = Math.max(0, d3.min(nz) - 12), hi = Math.min(520, Math.max(d3.max(nz), e.onset, e.pnr ?? 0) + 12);
+  const LR = lastRescue(e), LAG = lagOf(e), OPEN = isOpen(e);
+  const lo = Math.max(0, d3.min(nz) - 12), hi = Math.min(520, Math.max(d3.max(nz), e.onset, LR ?? 0) + 12);
   const t0W = 44;                            // broken axis: t = 0 gets its own slot
   const x = d3.scaleLinear().domain([lo, hi]).range([t0W + 16, W - m.l - m.r]);
   const X = t => (t === 0 ? t0W / 2 : x(t));
@@ -516,14 +561,15 @@ function renderV2() {
     if (t == null) return;
     let xx = t < lo ? t0W + 10 : x(t), lab = t < lo ? `${label} t=${t} ←` : `${label} t=${t}`;
     g.append("line").attr("x1", xx).attr("x2", xx).attr("y1", -6).attr("y2", ph).attr("stroke", color).attr("stroke-width", 1.5).attr("stroke-dasharray", dash);
-    g.append("text").attr("x", xx + 3).attr("y", dy).style("fill", color).style("font-size", "10px").text(lab);
+    g.append("text").attr("x", xx + 3).attr("y", dy).style("fill", color).style("font-size", "11px").text(lab);
   };
   vmark(e.onset, "#e34948", "3 3", "failure start", -8);
-  vmark(e.pnr, "#0b0b0b", null, "last chance", 4);
+  vmark(OPEN ? null : LR, "#0b0b0b", null, "last rescue", 4);
+  if (OPEN) g.append("text").attr("x", W - m.l - m.r).attr("y", 4).attr("text-anchor", "end").style("fill", "#2a78d6").style("font-size", "11px").text("still rescuable at the last evaluated point →");
   vmark(e.alarm, "#c98500", "1 2", "alarm", 16);
-  if (e.pnr != null && e.alarm != null && e.alarm >= lo) {
-    const a = x(Math.min(e.alarm, e.pnr)), b = x(Math.max(e.alarm, e.pnr));
-    g.append("rect").attr("x", a).attr("y", ph - 6).attr("width", b - a).attr("height", 4).attr("fill", e.lag > 0 ? "#e34948" : "#c98500").attr("opacity", 0.35);
+  if (LAG != null && e.alarm >= lo) {
+    const a = x(Math.min(e.alarm, LR)), b = x(Math.max(e.alarm, LR));
+    g.append("rect").attr("x", a).attr("y", ph - 6).attr("width", b - a).attr("height", 4).attr("fill", LAG > 0 ? "#e34948" : "#c98500").attr("opacity", 0.35);
   }
 
   const rows = e.rec.slice().sort((a, b) => a.t - b.t);
@@ -533,10 +579,11 @@ function renderV2() {
     if (!seg.length) return;
     g.append("path").datum(seg).attr("fill", "#2a78d6").attr("fill-opacity", 0.12)
       .attr("d", d3.area().x(r => X(r.t)).y0(r => y(r[S.budget ? "lb" : "lf"])).y1(r => y(r[S.budget ? "hb" : "hf"])));
-    g.append("path").datum(seg).attr("fill", "none").attr("stroke", "#2a78d6").attr("stroke-width", S.budget ? 1.5 : 2.5).attr("opacity", S.budget ? 0.6 : 1)
-      .attr("d", d3.line().x(r => X(r.t)).y(r => y(r.pf)));
-    g.append("path").datum(seg).attr("fill", "none").attr("stroke", "#2a78d6").attr("stroke-width", S.budget ? 2.5 : 1.5).attr("stroke-dasharray", "5 3").attr("opacity", S.budget ? 1 : 0.7)
-      .attr("d", d3.line().x(r => X(r.t)).y(r => y(r.pb)));
+    // solid = the budget currently selected, dashed = the other budget
+    g.append("path").datum(seg).attr("fill", "none").attr("stroke", "#2a78d6").attr("stroke-width", 2.5)
+      .attr("d", d3.line().x(r => X(r.t)).y(r => y(r[pk()])));
+    g.append("path").datum(seg).attr("fill", "none").attr("stroke", "#2a78d6").attr("stroke-width", 1.5).attr("stroke-dasharray", "5 3").attr("opacity", 0.7)
+      .attr("d", d3.line().x(r => X(r.t)).y(r => y(r[S.budget ? "pf" : "pb"])));
   });
   {
     // brushed τ window in absolute time
@@ -558,36 +605,38 @@ function renderV2() {
     .on("mouseleave", hideTip);
 
   // seed dots: 4 rows
-  const sy0 = ph + 36;
-  g.append("text").attr("x", -6).attr("y", sy0 + 4).attr("text-anchor", "end").style("font-size", "10px").style("fill", "#8a8983").text("seeds");
+  const sy0 = ph + 40;
+  g.append("text").attr("x", -6).attr("y", sy0 + 4).attr("text-anchor", "end").style("font-size", "11px").style("fill", "#8a8983").text("seeds");
   rows.forEach(r => {
     const sd = e.seeds[r.t] || [];
     sd.forEach((s, i) => {
-      const cy = sy0 + i * 9, cx = X(r.t);
-      const c = g.append("circle").attr("cx", cx).attr("cy", cy).attr("r", 3.4);
+      const cy = sy0 + i * 11, cx = X(r.t);
+      const c = g.append("circle").attr("cx", cx).attr("cy", cy).attr("r", 4.2);
       if (s.okb) c.attr("fill", "#2a78d6");
       else if (s.ok) c.attr("fill", "#cde2fb").attr("stroke", "#2a78d6").attr("stroke-width", 1.2);
       else c.attr("fill", "none").attr("stroke", "#a8a69e").attr("stroke-width", 1.2);
     });
   });
-  const k = svg.append("g").attr("transform", `translate(${m.l + 4},${H - 6})`);
-  let kx = 0;
-  const key = (draw, label) => { draw(k, kx); k.append("text").attr("x", kx + 22).attr("y", 3).text(label); kx += 30 + label.length * 5.7; };
-  key((k, x0) => k.append("line").attr("x1", x0).attr("x2", x0 + 18).attr("stroke", "#2a78d6").attr("stroke-width", 2.5), "rescue rate, fresh ± 95% CI");
-  key((k, x0) => k.append("line").attr("x1", x0).attr("x2", x0 + 18).attr("stroke", "#2a78d6").attr("stroke-width", 1.5).attr("stroke-dasharray", "5 3"), "time left");
-  key((k, x0) => k.append("circle").attr("cx", x0 + 9).attr("r", 3.4).attr("fill", "#2a78d6"), "solved in time");
-  key((k, x0) => k.append("circle").attr("cx", x0 + 9).attr("r", 3.4).attr("fill", "#cde2fb").attr("stroke", "#2a78d6"), "solved with fresh only");
-  key((k, x0) => k.append("circle").attr("cx", x0 + 9).attr("r", 3.4).attr("fill", "none").attr("stroke", "#a8a69e"), "failed");
+  const k = svg.append("g").attr("transform", `translate(${m.l},${H - 30})`);
+  legendFlow(k, [
+    [g => g.append("line").attr("x2", 20).attr("y1", -3).attr("y2", -3).attr("stroke", "#2a78d6").attr("stroke-width", 2.5), S.budget ? "rescue rate, time left (band = 95% CI)" : "rescue rate, fresh (band = 95% CI)", 26],
+    [g => g.append("line").attr("x2", 20).attr("y1", -3).attr("y2", -3).attr("stroke", "#2a78d6").attr("stroke-width", 1.5).attr("stroke-dasharray", "5 3"), S.budget ? "fresh budget" : "time left", 26],
+    [g => g.append("circle").attr("cx", 6).attr("cy", -3).attr("r", 4.5).attr("fill", "#2a78d6"), "re-run solved in time", 16],
+    [g => g.append("circle").attr("cx", 6).attr("cy", -3).attr("r", 4.5).attr("fill", "#cde2fb").attr("stroke", "#2a78d6"), "solved only with fresh budget", 16],
+    [g => g.append("circle").attr("cx", 6).attr("cy", -3).attr("r", 4.5).attr("fill", "none").attr("stroke", "#a8a69e"), "failed", 16],
+  ], 0, W - m.l, 22);
 }
 function seedLine(e, t) {
   const sd = e.seeds[t] || [];
   return sd.map(s => (s.okb ? "●" : s.ok ? "◐" : "○")).join(" ") +
     ` <span class=muted>${sd.filter(s => s.ok).length}/${sd.length} fresh · ${sd.filter(s => s.okb).length}/${sd.length} in time</span>`;
 }
+// frames labelled *success* or later than the rollout's end come from a re-run (branch), not from the original rollout
+const isBranchFrame = (e, th) => /success/.test(th.label) || th.t >= e.length;
 function nearestThumb(e, t, tol = 1e9) {
   if (!e.thumbs) return null;
   let best = null;
-  e.thumbs.forEach(th => { if (Math.abs(th.t - t) <= tol && (!best || Math.abs(th.t - t) < Math.abs(best.t - t))) best = th; });
+  e.thumbs.filter(th => !isBranchFrame(e, th)).forEach(th => { if (Math.abs(th.t - t) <= tol && (!best || Math.abs(th.t - t) < Math.abs(best.t - t))) best = th; });
   return best;
 }
 
@@ -597,7 +646,7 @@ function nearestThumb(e, t, tol = 1e9) {
 function renderV3() {
   const top = d3.select("#v3-top"), side = d3.select("#v3-side");
   const W = top.node().parentNode.parentNode.clientWidth - 20;
-  const wTop = Math.round(W * 0.58), wSide = W - wTop - 8, H = 228;
+  const wTop = Math.round(W * 0.58), wSide = W - wTop - 8, H = 250;
   top.attr("width", wTop).attr("height", H).html("");
   side.attr("width", wSide).attr("height", H).html("");
   const e = BY.get(S.sel);
@@ -675,11 +724,13 @@ function renderScene() {
   const near = nearestThumb(e, S.bt ?? e.onset);
   d3.select("#scene-title").text(`${e.thumbs.length} key frames`);
   e.thumbs.forEach(th => {
-    const d = body.append("div").attr("class", "thumb" + (th === near ? " near" : ""))
-      .on("click", () => { const r = e.rec.reduce((a, b) => (Math.abs(b.t - th.t) < Math.abs(a.t - th.t) ? b : a)); select(e.id, r.t); });
+    const br = isBranchFrame(e, th);
+    const d = body.append("div").attr("class", "thumb" + (th === near ? " near" : "") + (br ? " branch" : ""));
+    if (!br) d.on("click", () => { const r = e.rec.reduce((a, b) => (Math.abs(b.t - th.t) < Math.abs(a.t - th.t) ? b : a)); select(e.id, r.t); });
     d.append("img").attr("src", th.file).attr("alt", `${short(e.id)} at t=${th.t}`);
-    d.append("span").text(`t=${th.t} · ${th.label}`);
+    d.append("span").text(br ? `re-run frame · t=${th.t}` : `t=${th.t} · ${th.label}`);
   });
+  body.append("div").attr("class", "empty").text("Frames marked “re-run” come from a re-run branch, not from the original rollout.");
 }
 
 // ---------- selection & orchestration ----------
@@ -691,7 +742,7 @@ function select(id, bt) {
   if (bt != null) S.bt = bt;
   else {
     // default branch point: last recoverable restore, else the one closest to onset
-    S.bt = e.lastRecoverable ?? e.rec.reduce((a, b) => (Math.abs(b.t - e.onset) < Math.abs(a.t - e.onset) ? b : a)).t;
+    S.bt = lastRescue(e) ?? e.rec.reduce((a, b) => (Math.abs(b.t - e.onset) < Math.abs(a.t - e.onset) ? b : a)).t;
   }
   renderAll();
 }
@@ -700,32 +751,52 @@ function select(id, bt) {
 // Findings — computed live from the data, each opens its evidence
 // =====================================================================
 function computeFindings() {
-  const P = pk(), K = rk();
+  const P = pk();
+  const bud = S.budget ? "time left" : "fresh budget";
+  // F1 — open-loop "unrecoverable" vs closed-loop re-runs
   const U = BR.filter(e => e.rq1 === "unrecoverable");
-  const rescued = U.filter(e => e[K] !== "never").length, after = U.filter(e => e[K] === "after").length;
+  const near = U.filter(e => lastRescue(e) != null), t0 = U.filter(t0Only);
+  const afterSnap = U.filter(e => e.rec.some(r => r.t > 0 && r.t >= e.onset && r[P] > 0)).length;
+  const afterRaw = U.filter(e => e.rec.some(r => r.t > 0 && r.t >= e.rawOnset && r[P] > 0)).length;
+  // F2 — per-rollout mean rescue rate, 60 steps before vs. after failure start (each rollout weighted equally)
   const prepost = ft => {
     const E = BR.filter(e => e.ftype === ft), pre = [], post = [];
-    E.forEach(e => e.rec.forEach(r => { if (r.t === 0) return; const tau = r.t - e.onset; if (tau >= -60 && tau < 0) pre.push(r[P]); else if (tau >= 0 && tau <= 60) post.push(r[P]); }));
-    return [d3.mean(pre), d3.mean(post), pre.length, post.length];
+    E.forEach(e => {
+      const a = e.rec.filter(r => r.t > 0 && r.t - e.onset >= -60 && r.t - e.onset < 0).map(r => r[P]);
+      const b = e.rec.filter(r => r.t > 0 && r.t - e.onset >= 0 && r.t - e.onset <= 60).map(r => r[P]);
+      if (a.length) pre.push(d3.mean(a)); if (b.length) post.push(d3.mean(b));
+    });
+    const stillAfter = E.filter(e => e.rec.some(r => r.t > 0 && r.t >= e.onset && r[P] > 0)).length;
+    return { pre: d3.mean(pre), post: d3.mean(post), n: E.length, stillAfter };
   };
   const dr = prepost("drop"), wo = prepost("wrong_object");
-  const TO = BR.filter(e => e.ftype === "timeout").flatMap(e => Object.values(e.seeds).flat());
+  // F3 — timeouts: the same re-runs judged against a fresh 520-step budget vs. the time left
+  const TOe = BR.filter(e => e.ftype === "timeout");
+  const TO = TOe.flatMap(e => Object.values(e.seeds).flat());
   const toF = TO.filter(s => s.ok).length, toB = TO.filter(s => s.okb).length;
-  const lags = BR.filter(e => e.lag != null).map(e => e.lag);
-  const ao = BR.filter(e => e.alarm != null).map(e => e.alarm - e.onset);
+  const gain = TOe.filter(e => Object.values(e.seeds).flat().some(s => s.ok && !s.okb)).length;
+  const none = TOe.filter(e => !Object.values(e.seeds).flat().some(s => s.ok)).length;
+  // F4 — alarm vs. last observed rescue, rollouts whose window closes inside the evaluated range
+  const L = BR.filter(e => lagOf(e) != null), lags = L.map(lagOf);
+  const med = lags.length ? d3.median(lags) : 0, early = lags.filter(v => v < 0).length;
+  const worst = L.length ? L.reduce((a, b) => (lagOf(a) < lagOf(b) ? a : b)).id : null;
   return [
-    { tag: "Finding 1 · T3", num: `${rescued} / ${U.length}`, claim: "“Unrecoverable” open-loop labels are too pessimistic",
-      ev: `${rescued} of ${U.length} rollouts labelled unrecoverable can be rescued by re-running; ${after} even after failure start (${S.budget ? "time left" : "fresh budget"}).`,
+    { tag: "Finding 1 · T3", num: `${near.length} / ${U.length}`, claim: "“Unrecoverable” labels miss states that re-runs still rescue",
+      ev: `+${t0.length} only by restarting at t=0. After failure start: ${afterRaw} (raw onset) – ${afterSnap} (snapped).`,
+      full: `Of ${U.length} rollouts labelled unrecoverable by open-loop replay, ${near.length} have a rewind point t > 0 where some re-run succeeds (${bud}); ${t0.length} more succeed only from t = 0. Rescued at or after failure start: ${afterRaw} with the raw onset, ${afterSnap} with the onset snapped to the nearest rewind point.`,
       apply: () => { S.f = { task: null, ftype: null, rq1: "unrecoverable", rerun: null }; S.tau = null; setSort("maxp"); select("libero_10_task01_ep03"); } },
-    { tag: "Finding 2 · T1", num: `${fmtP(dr[0])} → ${fmtP(dr[1])}`, claim: "Drop windows close at failure start; wrong-object windows stay open",
-      ev: `Mean rescue rate 60 steps before vs. after failure start. Drop: ${fmtP(dr[0])} → ${fmtP(dr[1])}. Wrong object: ${fmtP(wo[0])} → ${fmtP(wo[1])}.`,
+    { tag: "Finding 2 · T1", num: `${fmtP(dr.pre)} → ${fmtP(dr.post)}`, claim: "Drop rescue rate collapses at failure start; wrong object's does not",
+      ev: `Drop, per-rollout mean 60 steps before → after. Wrong object: ${fmtP(wo.pre)} → ${fmtP(wo.post)}.`,
+      full: `Mean of per-rollout rescue rates (${bud}) in the 60 steps before vs. after failure start. Drop: ${fmtP(dr.pre)} → ${fmtP(dr.post)} (${dr.stillAfter} of ${dr.n} drop rollouts still rescued after start). Wrong object: ${fmtP(wo.pre)} → ${fmtP(wo.post)} (${wo.stillAfter} of ${wo.n}).`,
       apply: () => { S.f = { task: null, ftype: null, rq1: null, rerun: null }; S.tau = [0, 60]; setSort("brush"); select("libero_10_task08_ep03"); } },
-    { tag: "Finding 3 · T5", num: `${toF} vs ${toB}`, claim: "Timeouts are a clock problem, not a state problem",
-      ev: `Of ${TO.length} re-runs from timeout rollouts, ${toF} succeed with a fresh budget but only ${toB} within the time left.`,
+    { tag: "Finding 3 · T5", num: `${toF} vs ${toB}`, claim: "Extra time rescues some timeout re-runs",
+      ev: `Timeout re-runs solved with a fresh budget vs. within the time left (of ${TO.length}).`,
+      full: `The same ${TO.length} re-runs from ${TOe.length} timeout rollouts, judged against a fresh 520-step budget vs. the time left (520 − t): ${toF} vs. ${toB} succeed. ${gain} of ${TOe.length} timeout rollouts gain from extra time; ${none} never succeeds.`,
       apply: () => { S.f = { task: null, ftype: "timeout", rq1: null, rerun: null }; S.tau = null; setSort("onset"); select("libero_10_task07_ep02"); } },
-    { tag: "Finding 4 · T2 · caveat", caveat: true, num: `${d3.median(lags) < 0 ? "−" : "+"}${Math.abs(d3.median(lags))} steps`, claim: "The failure-score alarm fires long before the last chance",
-      ev: `Median alarm − last chance over ${lags.length} rollouts; alarm precedes failure start in ${ao.filter(v => v < 0).length}/${ao.length}. Its per-rollout threshold fires in every rollout, so it cannot separate rescuable ones.`,
-      apply: () => { S.f = { task: null, ftype: null, rq1: null, rerun: null }; S.tau = null; setSort("lag"); select("libero_10_task05_ep05"); } },
+    { tag: "Finding 4 · T2 · caveat", caveat: true, num: `${med < 0 ? "−" : "+"}${Math.abs(med)} steps`, claim: "The failure-score alarm fires before the last observed rescue",
+      ev: `Median alarm − last rescue; earlier in ${early}/${lags.length}. Caveat: fires in every rollout.`,
+      full: `Over the ${lags.length} rollouts whose rescue window closes inside the evaluated rewind points (${bud}), the alarm fires before the last observed rescue in ${early}; median ${med < 0 ? "−" : "+"}${Math.abs(med)} steps. Its threshold is each rollout's own 80th percentile, so it fires in every rollout and cannot separate rescuable ones.`,
+      apply: () => { S.f = { task: null, ftype: null, rq1: null, rerun: null }; S.tau = null; setSort("lag"); if (worst) select(worst); else renderAll(); } },
   ];
 }
 function setSort(v) { S.sort = v; d3.select("#v1-sort").property("value", v); }
@@ -733,7 +804,7 @@ function renderFindings() {
   const F = computeFindings();
   const box = d3.select("#findings").html("");
   F.forEach((f, i) => {
-    const b = box.append("button").attr("class", "finding" + (f.caveat ? " caveat" : "") + (S.finding === i ? " on" : ""))
+    const b = box.append("button").attr("class", "finding" + (f.caveat ? " caveat" : "") + (S.finding === i ? " on" : "")).attr("title", f.full + " Click to show the evidence.")
       .on("click", () => {
         if (S.finding === i) { S.finding = null; S.f = { task: null, ftype: null, rq1: null, rerun: null }; S.tau = null; clearBrush(); renderAll(); return; }
         S.finding = i; f.apply();
@@ -767,6 +838,16 @@ function exportSVG(id) {
 }
 
 function renderAll() {
+  // keep the detail views consistent with the filters: if the selected rollout is filtered out,
+  // move the selection to the first rollout that the matrix shows, and say so in the timeline title
+  const vis = filteredBranched();
+  S.autoSel = false;
+  if (S.sel && vis.length && !vis.some(e => e.id === S.sel)) {
+    const e = orderRows(vis.slice())[0];
+    S.sel = e.id; S.slider = -1;
+    S.bt = lastRescue(e) ?? e.rec.reduce((a, b) => (Math.abs(b.t - e.onset) < Math.abs(a.t - e.onset) ? b : a)).t;
+    S.autoSel = true;
+  }
   renderFindings();
   renderChips(); renderO1(); renderO2(); renderV4(); renderV1(); renderV2(); renderV3(); renderScene();
 }
@@ -786,6 +867,7 @@ d3.json("data/rubicon.json").then(data => {
 d3.select("#b-fresh").on("click", () => { S.budget = false; d3.select("#b-fresh").classed("on", true); d3.select("#b-budget").classed("on", false); renderAll(); });
 d3.select("#b-budget").on("click", () => { S.budget = true; d3.select("#b-budget").classed("on", true); d3.select("#b-fresh").classed("on", false); renderAll(); });
 d3.select("#v1-sort").on("change", function () { S.sort = this.value; renderV1(); });
+d3.select("#v1-group").on("change", function () { S.group = this.checked; renderV1(); });
 d3.select("#v3-slider").on("input", function () { S.slider = +this.value; renderV3(); });
 d3.selectAll(".exp").on("click", function () { exportSVG(this.dataset.svg); });
 d3.select("#help-btn").on("click", () => d3.select("#help").attr("hidden", null));
