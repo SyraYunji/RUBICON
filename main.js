@@ -202,8 +202,8 @@ function clearBrush() { o2Brushes.forEach(({ g, brush }) => g.call(brush.move, n
 
 function renderO2() {
   const svg = d3.select("#o2-svg");
-  const W = svg.node().parentNode.clientWidth - 20, H = 226;
-  const m = { t: 20, r: 8, b: 36, l: 32 }, gapX = 24;
+  const W = svg.node().parentNode.clientWidth - 20, H = 246;
+  const m = { t: 20, r: 8, b: 56, l: 32 }, gapX = 24;
   const pw = (W - m.l - m.r - gapX * 2) / 3, ph = H - m.t - m.b;
   svg.attr("width", W).attr("height", H).html("");
   const x = d3.scaleLinear().domain([-60, 60]).range([0, pw]);
@@ -275,12 +275,13 @@ function renderO2() {
     o2Brushes.push({ g: bg, brush });
   });
   // key
-  const k = svg.append("g").attr("transform", `translate(${m.l + pw + gapX},${H - 6})`);
+  const k = svg.append("g").attr("transform", `translate(${m.l},${H - 6})`);
   legendFlow(k, [
     [g => g.append("line").attr("x2", 20).attr("y1", -3).attr("y2", -3).attr("stroke", "#52514e").attr("stroke-width", 2.5), "fresh budget", 26],
     [g => g.append("line").attr("x2", 20).attr("y1", -3).attr("y2", -3).attr("stroke", "#52514e").attr("stroke-width", 1.5).attr("stroke-dasharray", "5 3"), "time left", 26],
     [g => g.append("line").attr("x2", 20).attr("y1", -3).attr("y2", -3).attr("stroke", "#bcbab2"), "one rollout", 26],
-  ], 0, W);
+    [g => g.append("line").attr("x2", 20).attr("y1", -3).attr("y2", -3).attr("stroke", "#0b0b0b").attr("stroke-width", 2), "selected rollout (not a mean)", 26],
+  ], 0, W - m.l, 18);
 }
 
 // =====================================================================
@@ -536,6 +537,7 @@ function renderV2() {
   const W = svg.node().parentNode.clientWidth - 20, H = 318;
   svg.attr("width", W).attr("height", H).html("");
   const e = BY.get(S.sel);
+  if (S.empty) { d3.select("#v2-title").text(""); svg.append("text").attr("x", 10).attr("y", 30).style("fill", "#8a8983").text("No rollout matches the current filters. Remove a chip above."); return; }
   if (!e) { svg.append("text").attr("x", 10).attr("y", 30).style("fill", "#8a8983").text("Select a rollout in V1, O1 or O2."); return; }
   d3.select("#v2-title").html(`${S.autoSel ? "<b style=\"color:#2a78d6\">first rollout in the current filter</b> · " : ""}${short(e.id)} · ${FT_LABEL[e.ftype]} · open-loop label ${e.rq1} · <i>${DATA.tasks[e.task]}</i>`);
 
@@ -650,6 +652,7 @@ function renderV3() {
   top.attr("width", wTop).attr("height", H).html("");
   side.attr("width", wSide).attr("height", H).html("");
   const e = BY.get(S.sel);
+  if (S.empty) { d3.select("#v3-title").text(""); top.append("text").attr("x", 6).attr("y", 24).style("fill", "#8a8983").text("No rollout matches the current filters."); return; }
   if (!e || S.bt == null) { top.append("text").attr("x", 6).attr("y", 24).style("fill", "#8a8983").text("Click a point in V2 or a cell in V1."); d3.select("#v3-title").text(""); return; }
   if (!TRAJ) { top.append("text").attr("x", 6).attr("y", 24).style("fill", "#8a8983").text("Loading trajectories…"); return; }
   const tr = (TRAJ[e.id] || {})[S.bt] || {};
@@ -712,6 +715,7 @@ function renderV3() {
 function renderScene() {
   const body = d3.select("#scene-body").html("");
   const e = BY.get(S.sel);
+  if (S.empty) { d3.select("#scene-title").text(""); body.append("div").attr("class", "empty").text("No rollout matches the current filters."); return; }
   if (!e) { body.append("div").attr("class", "empty").text("No rollout selected."); return; }
   if (!e.thumbs || !e.thumbs.length) {
     const withT = BR.filter(d => d.thumbs && d.thumbs.length);
@@ -779,6 +783,7 @@ function computeFindings() {
   // F4 — alarm vs. last observed rescue, rollouts whose window closes inside the evaluated range
   const L = BR.filter(e => lagOf(e) != null), lags = L.map(lagOf);
   const med = lags.length ? d3.median(lags) : 0, early = lags.filter(v => v < 0).length;
+  const withAlarm = BR.filter(e => e.alarm != null).length;
   const worst = L.length ? L.reduce((a, b) => (lagOf(a) < lagOf(b) ? a : b)).id : null;
   return [
     { tag: "Finding 1 · T3", num: `${near.length} / ${U.length}`, claim: "“Unrecoverable” labels miss states that re-runs still rescue",
@@ -794,8 +799,8 @@ function computeFindings() {
       full: `The same ${TO.length} re-runs from ${TOe.length} timeout rollouts, judged against a fresh 520-step budget vs. the time left (520 − t): ${toF} vs. ${toB} succeed. ${gain} of ${TOe.length} timeout rollouts gain from extra time; ${none} never succeeds.`,
       apply: () => { S.f = { task: null, ftype: "timeout", rq1: null, rerun: null }; S.tau = null; setSort("onset"); select("libero_10_task07_ep02"); } },
     { tag: "Finding 4 · T2 · caveat", caveat: true, num: `${med < 0 ? "−" : "+"}${Math.abs(med)} steps`, claim: "The failure-score alarm fires before the last observed rescue",
-      ev: `Median alarm − last rescue; earlier in ${early}/${lags.length}. Caveat: fires in every rollout.`,
-      full: `Over the ${lags.length} rollouts whose rescue window closes inside the evaluated rewind points (${bud}), the alarm fires before the last observed rescue in ${early}; median ${med < 0 ? "−" : "+"}${Math.abs(med)} steps. Its threshold is each rollout's own 80th percentile, so it fires in every rollout and cannot separate rescuable ones.`,
+      ev: `Median alarm − last rescue; earlier in ${early}/${lags.length}. Caveat: fires in ${withAlarm} of ${BR.length} rollouts.`,
+      full: `Over the ${lags.length} rollouts whose rescue window closes inside the evaluated rewind points (${bud}), the alarm fires before the last observed rescue in ${early}; median ${med < 0 ? "−" : "+"}${Math.abs(med)} steps. Its threshold is each rollout's own 80th percentile, so it fires in ${withAlarm} of ${BR.length} rollouts and cannot separate rescuable ones.`,
       apply: () => { S.f = { task: null, ftype: null, rq1: null, rerun: null }; S.tau = null; setSort("lag"); if (worst) select(worst); else renderAll(); } },
   ];
 }
@@ -842,6 +847,7 @@ function renderAll() {
   // move the selection to the first rollout that the matrix shows, and say so in the timeline title
   const vis = filteredBranched();
   S.autoSel = false;
+  S.empty = vis.length === 0;
   if (S.sel && vis.length && !vis.some(e => e.id === S.sel)) {
     const e = orderRows(vis.slice())[0];
     S.sel = e.id; S.slider = -1;
