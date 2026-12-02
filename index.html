@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>RUBICON — When is a failing robot still worth rescuing?</title>
+<title>RUBICON — Which failed robot states are worth rescuing?</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -32,7 +32,7 @@
 <main id="app">
   <section class="band" id="mainband">
     <article class="panel" id="v1">
-      <h2><span>Rescue windows</span> <span class="hint" id="v1-count"></span>
+      <h2><span>Rescue windows</span> <span class="info" title="Where does rescue stop, and do the open-loop label and the alarm agree? Rows grouped by failure type; cells aligned at failure start. (T1–T3)" aria-label="Where does rescue stop, and do the open-loop label and the alarm agree? Rows grouped by failure type; cells aligned at failure start. (T1–T3)">ⓘ</span> <span class="hint" id="v1-count"></span>
         <span class="tools"><label class="sort"><input type="checkbox" id="v1-group" checked> group by failure type</label><label class="sort">sort <select id="v1-sort">
           <option value="onset">failure start</option>
           <option value="pnr">last rescue observed</option>
@@ -42,22 +42,19 @@
           <option value="brush">rescue rate in brushed τ</option>
         </select></label><button class="exp" data-svg="v1-svg">SVG</button></span>
       </h2>
-      <div class="asks">Where does rescue stop, and do the label and the alarm agree? (T1–T3)</div>
       <div id="v1-wrap"><svg id="v1-svg"></svg></div>
     </article>
     <div id="side">
       <article class="panel" id="o2">
-        <h2><span>Rescue rate around failure start</span> <span class="tools"><button class="exp" data-svg="o2-svg">SVG</button></span></h2>
-        <div class="asks">Does the window close at failure start? Shaded = lost only to the clock. Drag to brush τ. (T1, T5)</div>
+        <h2><span>Rescue rate around failure start</span> <span class="info" title="Does the rescue window close at failure start? Thick line = mean per failure type, dashed = the other budget, shaded = lost only to the clock. Drag to brush τ. (T1, T5)" aria-label="Does the rescue window close at failure start? Thick line = mean per failure type, dashed = the other budget, shaded = lost only to the clock. Drag to brush τ. (T1, T5)">ⓘ</span> <span class="tools"><button class="exp" data-svg="o2-svg">SVG</button></span></h2>
         <svg id="o2-svg"></svg>
       </article>
       <article class="panel" id="v4">
-        <h2><span>Open-loop label vs. re-run outcome</span> <span class="tools"><button class="exp" data-svg="v4-svg">SVG</button></span></h2>
-        <div class="asks">Which labels do re-runs contradict? Click a cell. (T3)</div>
+        <h2><span>Open-loop label vs. re-run outcome</span> <span class="info" title="Which open-loop labels do closed-loop re-runs contradict? Click a cell to filter. (T3)" aria-label="Which open-loop labels do closed-loop re-runs contradict? Click a cell to filter. (T3)">ⓘ</span> <span class="tools"><button class="exp" data-svg="v4-svg">SVG</button></span></h2>
         <svg id="v4-svg"></svg>
       </article>
       <article class="panel" id="o1">
-        <h2><span>Where the 25 come from</span> <span class="tools"><button class="exp" data-svg="o1-svg">SVG</button></span></h2>
+        <h2><span>Where the 25 come from</span> <span class="info" title="All 100 rollouts by task. Filled = branched failure, outlined = failure not branched, grey = solved. Counts next to each type = branched / all failed. Click a task or type to filter." aria-label="All 100 rollouts by task. Filled = branched failure, outlined = failure not branched, grey = solved. Counts next to each type = branched / all failed. Click a task or type to filter.">ⓘ</span> <span class="tools"><button class="exp" data-svg="o1-svg">SVG</button></span></h2>
         <div class="o1-body"><svg id="o1-svg"></svg><div id="o1-legend" class="legend"></div></div>
       </article>
     </div>

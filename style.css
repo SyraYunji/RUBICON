@@ -132,3 +132,6 @@ svg text { fill: var(--ink-2); font-size: 12px; }
 
 .thumb.branch { cursor: default; opacity: .85; }
 .thumb.branch span { background: #fff4dc; }
+
+.info { font-weight: 400; color: var(--ink-3); cursor: help; font-size: 13px; }
+.info:hover { color: var(--ink); }

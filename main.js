@@ -181,9 +181,8 @@ function renderO1() {
     b.append("span").attr("class", "cnt").text(`${nB} / ${nAll}`);
   });
   const extra = L.append("div").attr("class", "note");
-  extra.html(`<span style="display:inline-block;width:10px;height:10px;border:1.5px solid #8a8983;border-radius:2px;vertical-align:-1px"></span> failed, not branched<br>
-    <span style="display:inline-block;width:10px;height:10px;background:${SUCCESS_FILL};border-radius:2px;vertical-align:-1px"></span> solved (43)<br>
-    counts = branched / all failed`);
+  extra.html(`<span style="display:inline-block;width:10px;height:10px;border:1.5px solid #8a8983;border-radius:2px;vertical-align:-1px"></span> not branched &nbsp;
+    <span style="display:inline-block;width:10px;height:10px;background:${SUCCESS_FILL};border-radius:2px;vertical-align:-1px"></span> solved`);
 }
 const anyEpFilter = (skip = []) => Object.entries(S.f).some(([k, v]) => v != null && !skip.includes(k));
 
@@ -325,7 +324,7 @@ function renderV4() {
     });
     // marginal bar
     const bw = Math.max(0, (m.r - 18) * tot / Math.max(1, eps.length) * 2.2);
-    svg.append("rect").attr("x", W - m.r + 6).attr("y", y0 + 9).attr("width", Math.min(bw, m.r - 18)).attr("height", rowH - 18).attr("fill", "#b9b6ab").attr("rx", 2);
+    svg.append("rect").attr("x", W - m.r + 6).attr("y", y0 + 9).attr("width", Math.min(bw, m.r - 30)).attr("height", rowH - 18).attr("fill", "#b9b6ab").attr("rx", 2);
     svg.append("text").attr("x", W - 4).attr("y", y0 + rowH / 2 + 4).attr("text-anchor", "end").text(tot);
   });
   svg.append("text").attr("x", m.l).attr("y", H - 4).style("fill", "#8a8983")
@@ -385,17 +384,14 @@ function renderV1() {
   // headers
   const hdr = svg.append("g");
   hdr.append("text").attr("x", 0).attr("y", 14).style("font-weight", 600).text("rollout");
-  hdr.append("text").attr("x", 0).attr("y", 32).style("fill", "#8a8983").text("type · open-loop label");
   hdr.append("text").attr("x", xL).attr("y", 14).style("font-weight", 600).text("whole rollout, step 0…520");
-  hdr.append("text").attr("x", xL).attr("y", 32).style("fill", "#8a8983").text("gripper contact and markers");
   hdr.append("text").attr("x", xW).attr("y", 14).style("font-weight", 600).text("rescue rate if rewound here");
   hdr.append("g").attr("class", "axis").selectAll("text").data(COLS).join("text")
     .attr("x", d => xW + xB(d) + xB.bandwidth() / 2).attr("y", m.t - 6).attr("text-anchor", "middle")
     .style("font-size", "11px").style("fill", d => d === 0 ? "#e34948" : "#8a8983")
     .text(d => d === "t0" ? "t=0" : d === "early" ? "<−60" : (d % 20 || d === -60) ? "" : (d > 0 ? "+" + d : d));
   hdr.append("text").attr("x", xW + xB(0)).attr("y", 32).style("fill", "#e34948").text("failure starts ↓");
-  hdr.append("text").attr("x", xS).attr("y", 14).style("font-weight", 600).text("summary");
-  hdr.append("text").attr("x", xS).attr("y", 32).style("fill", "#8a8983").text("at t=0 · best · alarm lag");
+  hdr.append("text").attr("x", xS).attr("y", 14).style("font-weight", 600).text("t=0 · best · lag");
 
   // brushed τ highlight
   if (S.tau) {
@@ -815,7 +811,6 @@ function renderFindings() {
         S.finding = i; f.apply();
       });
     b.append("span").attr("class", "tag").text(f.tag);
-    b.append("span").attr("class", "fno").text(f.fno);
     b.append("span").attr("class", "num").text(f.num);
     b.append("span").attr("class", "claim").text(f.claim);
     b.append("span").attr("class", "ev").text(f.ev);
