@@ -22,8 +22,9 @@
 
 <section id="intro">
   <div class="question">
-    <h1>When is a failing robot still worth rescuing — and do our failure signals know?</h1>
-    <p>We rewound each failed rollout to earlier steps and re-ran the policy 4 times from there. A rewind point is <b>rescuable</b> if some re-runs succeed. Each finding below opens its evidence.</p>
+    <h1>Which failed robot states are worth rescuing — and when must recovery act?</h1>
+    <p class="decide">Use RUBICON to decide <b>which failed states to keep as recovery training data</b>, <b>which failure types to target first and when</b>, <b>whether retries need more time</b>, and <b>whether the failure alarm can trigger recovery</b>. Each card below answers one decision and opens its evidence.</p>
+    <p class="method">Data: 25 failed OpenVLA-7B rollouts on LIBERO-10, rewound to earlier simulator states and re-run 4 times from each (884 re-runs). A rewind point is <i>rescuable</i> if some re-runs succeed.</p>
   </div>
   <div id="findings"></div>
 </section>

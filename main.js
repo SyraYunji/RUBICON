@@ -298,9 +298,9 @@ function renderV4() {
   const max = d3.max(RQ1, r => d3.max(RERUN, c => cnt.get(r)?.get(c) || 0)) || 1;
   const shade = d3.scaleLinear().domain([0, max]).range([0.08, 1]);
   RERUN.forEach((c, j) => svg.append("text").attr("x", m.l + j * cw + cw / 2).attr("y", m.t - 10).attr("text-anchor", "middle")
-    .text({ never: "never", t0: "t=0 only", before: "before start", after: "after start" }[c]));
+    .text({ never: "never", t0: "t=0 only", before: "before", after: "after" }[c]));
   svg.append("text").attr("x", m.l + RERUN.length / 2 * cw).attr("y", m.t - 32).attr("text-anchor", "middle").style("fill", "#8a8983")
-    .text(`re-runs rescue it… (${S.budget ? "time left" : "fresh budget"})`);
+    .text(`re-runs rescue it, relative to failure start (${S.budget ? "time left" : "fresh"})`);
   RQ1.forEach((r, i) => {
     const y0 = m.t + i * rowH;
     svg.append("text").attr("x", m.l - 8).attr("y", y0 + rowH / 2 + 4).attr("text-anchor", "end")
@@ -786,19 +786,19 @@ function computeFindings() {
   const withAlarm = BR.filter(e => e.alarm != null).length;
   const worst = L.length ? L.reduce((a, b) => (lagOf(a) < lagOf(b) ? a : b)).id : null;
   return [
-    { tag: "Finding 1 · T3", num: `${near.length} / ${U.length}`, claim: "“Unrecoverable” labels miss states that re-runs still rescue",
+    { tag: "Keep “unrecoverable” states for training?", fno: "Finding 1 · T3", num: `${near.length} / ${U.length}`, claim: "“Unrecoverable” labels miss states that re-runs still rescue",
       ev: `+${t0.length} only by restarting at t=0. After failure start: ${afterRaw} (raw onset) – ${afterSnap} (snapped).`,
       full: `Of ${U.length} rollouts labelled unrecoverable by open-loop replay, ${near.length} have a rewind point t > 0 where some re-run succeeds (${bud}); ${t0.length} more succeed only from t = 0. Rescued at or after failure start: ${afterRaw} with the raw onset, ${afterSnap} with the onset snapped to the nearest rewind point.`,
       apply: () => { S.f = { task: null, ftype: null, rq1: "unrecoverable", rerun: null }; S.tau = null; setSort("maxp"); select("libero_10_task01_ep03"); } },
-    { tag: "Finding 2 · T1", num: `${fmtP(dr.pre)} → ${fmtP(dr.post)}`, claim: "Drop rescue rate collapses at failure start; wrong object's does not",
+    { tag: "Which failures to target first, and when?", fno: "Finding 2 · T1", num: `${fmtP(dr.pre)} → ${fmtP(dr.post)}`, claim: "Drop rescue rate collapses at failure start; wrong object's does not",
       ev: `Drop, per-rollout mean 60 steps before → after. Wrong object: ${fmtP(wo.pre)} → ${fmtP(wo.post)}.`,
       full: `Mean of per-rollout rescue rates (${bud}) in the 60 steps before vs. after failure start. Drop: ${fmtP(dr.pre)} → ${fmtP(dr.post)} (${dr.stillAfter} of ${dr.n} drop rollouts still rescued after start). Wrong object: ${fmtP(wo.pre)} → ${fmtP(wo.post)} (${wo.stillAfter} of ${wo.n}).`,
       apply: () => { S.f = { task: null, ftype: null, rq1: null, rerun: null }; S.tau = [0, 60]; setSort("brush"); select("libero_10_task08_ep03"); } },
-    { tag: "Finding 3 · T5", num: `${toF} vs ${toB}`, claim: "Extra time rescues some timeout re-runs",
+    { tag: "Give retries more time?", fno: "Finding 3 · T5", num: `${toF} vs ${toB}`, claim: "Extra time rescues some timeout re-runs",
       ev: `Timeout re-runs solved with a fresh budget vs. within the time left (of ${TO.length}).`,
       full: `The same ${TO.length} re-runs from ${TOe.length} timeout rollouts, judged against a fresh 520-step budget vs. the time left (520 − t): ${toF} vs. ${toB} succeed. ${gain} of ${TOe.length} timeout rollouts gain from extra time; ${none} never succeeds.`,
       apply: () => { S.f = { task: null, ftype: "timeout", rq1: null, rerun: null }; S.tau = null; setSort("onset"); select("libero_10_task07_ep02"); } },
-    { tag: "Finding 4 · T2 · caveat", caveat: true, num: `${med < 0 ? "−" : "+"}${Math.abs(med)} steps`, claim: "The failure-score alarm fires before the last observed rescue",
+    { tag: "Use the alarm to trigger recovery?", fno: "Finding 4 · T2 · caveat", caveat: true, num: `${med < 0 ? "−" : "+"}${Math.abs(med)} steps`, claim: "The failure-score alarm fires before the last observed rescue",
       ev: `Median alarm − last rescue; earlier in ${early}/${lags.length}. Caveat: fires in ${withAlarm} of ${BR.length} rollouts.`,
       full: `Over the ${lags.length} rollouts whose rescue window closes inside the evaluated rewind points (${bud}), the alarm fires before the last observed rescue in ${early}; median ${med < 0 ? "−" : "+"}${Math.abs(med)} steps. Its threshold is each rollout's own 80th percentile, so it fires in ${withAlarm} of ${BR.length} rollouts: its occurrence alone barely separates rescuable rollouts. Alarm timing, score trajectories and a shared threshold were not tested.`,
       apply: () => { S.f = { task: null, ftype: null, rq1: null, rerun: null }; S.tau = null; setSort("lag"); if (worst) select(worst); else renderAll(); } },
@@ -815,6 +815,7 @@ function renderFindings() {
         S.finding = i; f.apply();
       });
     b.append("span").attr("class", "tag").text(f.tag);
+    b.append("span").attr("class", "fno").text(f.fno);
     b.append("span").attr("class", "num").text(f.num);
     b.append("span").attr("class", "claim").text(f.claim);
     b.append("span").attr("class", "ev").text(f.ev);
