@@ -800,7 +800,7 @@ function computeFindings() {
       apply: () => { S.f = { task: null, ftype: "timeout", rq1: null, rerun: null }; S.tau = null; setSort("onset"); select("libero_10_task07_ep02"); } },
     { tag: "Finding 4 · T2 · caveat", caveat: true, num: `${med < 0 ? "−" : "+"}${Math.abs(med)} steps`, claim: "The failure-score alarm fires before the last observed rescue",
       ev: `Median alarm − last rescue; earlier in ${early}/${lags.length}. Caveat: fires in ${withAlarm} of ${BR.length} rollouts.`,
-      full: `Over the ${lags.length} rollouts whose rescue window closes inside the evaluated rewind points (${bud}), the alarm fires before the last observed rescue in ${early}; median ${med < 0 ? "−" : "+"}${Math.abs(med)} steps. Its threshold is each rollout's own 80th percentile, so it fires in ${withAlarm} of ${BR.length} rollouts and cannot separate rescuable ones.`,
+      full: `Over the ${lags.length} rollouts whose rescue window closes inside the evaluated rewind points (${bud}), the alarm fires before the last observed rescue in ${early}; median ${med < 0 ? "−" : "+"}${Math.abs(med)} steps. Its threshold is each rollout's own 80th percentile, so it fires in ${withAlarm} of ${BR.length} rollouts: its occurrence alone barely separates rescuable rollouts. Alarm timing, score trajectories and a shared threshold were not tested.`,
       apply: () => { S.f = { task: null, ftype: null, rq1: null, rerun: null }; S.tau = null; setSort("lag"); if (worst) select(worst); else renderAll(); } },
   ];
 }
